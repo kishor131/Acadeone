@@ -47,7 +47,7 @@ import AdminClaims from "./pages/Lostandfound/AdminClaims";
 import AdminUsers from "./pages/Lostandfound/AdminUsers";
 import AdminPanel from "./pages/Lostandfound/Adminpanel";
 import UserPanel from "./pages/Lostandfound/Userpanel";
-
+import Chat from "./pages/Lostandfound/Chat";
 
 function App() {
   return (
@@ -113,6 +113,7 @@ function App() {
   <Route path="report-lost" element={<ReportLost />} />
   <Route path="report-found" element={<ReportFound />} />
   <Route path="matches" element={<Matches />} />
+  <Route path="chat/:itemId/:matchedItemId" element={<Chat />} />
   <Route path="my-reports" element={<MyReports />} />
 
   {/* Admin Routes */}
