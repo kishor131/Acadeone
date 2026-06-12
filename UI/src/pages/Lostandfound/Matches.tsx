@@ -31,12 +31,10 @@ interface UserDetails {
   name: string;
   email: string;
   role: 'Student' | 'Teacher';
-  // Student fields
   studentId?: string;
   department?: string;
   course?: string;
   semester?: string;
-  // Teacher fields
   teacherId?: string;
   designation?: string;
 }
@@ -45,56 +43,55 @@ export default function MatchesPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
   const [item, setItem] = useState<IMatchedItem | null>(null);
-  const [matchedItems, setMatchedItems] = useState<IMatchedItem[]>([]);
+  const [matchedItems, setMatchedItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedMatch, setSelectedMatch] = useState<IMatchedItem | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
   const [selectedUser, setSelectedUser] = useState<UserDetails | null>(null);
   const [userDetailsLoading, setUserDetailsLoading] = useState(false);
 
   useEffect(() => {
-    fetchItemAndMatches();
-  }, [itemId]);
-
- const fetchItemAndMatches = async () => {
-  try {
-    setLoading(true);
-    console.log('Fetching item with ID:', itemId); // Debug log
-    
     if (!itemId) {
-      toast.error('No item ID provided');
+      setError('No item ID provided');
       setLoading(false);
       return;
     }
+    fetchItemAndMatches();
+  }, [itemId]);
 
-    // Fetch the main item - use getItemById from api.ts
-    const itemResponse = await api.get(`/api/items/${itemId}`);
-    console.log('Item fetched:', itemResponse.data); // Debug log
+const fetchItemAndMatches = async () => {
+  try {
+    setLoading(true);
+    setError(null);
     
-    const mainItem = itemResponse.data.data as IMatchedItem;
+    console.log('📥 Fetching item with ID:', itemId);
+    
+    const { data } = await api.get(`/api/items/${itemId}`);
+    console.log('✅ Item fetched:', data);
+    
+    const mainItem = data.data;
     setItem(mainItem);
 
-    // Fetch matched items
+    // ✅ Now matches.itemId should be full objects!
     if (mainItem.matches && mainItem.matches.length > 0) {
-      const matchedItemsData = await Promise.all(
-        mainItem.matches.map(async (match: IMatch) => {
-          const { data } = await api.get(`/api/items/${match.itemId}`);
-          return {
-            ...data.data,
-            matchScore: match.score,
-          };
-        })
-      );
-      setMatchedItems(matchedItemsData as any);
+      console.log('📦 Matches found:', mainItem.matches.length);
+      
+      const matchedItemsData = mainItem.matches.map((match: any) => ({
+        ...match.itemId,
+        matchScore: match.score,
+      }));
+      
+      console.log('✅ Processed matches:', matchedItemsData);
+      setMatchedItems(matchedItemsData);
+    } else {
+      console.log('⚠️ No matches for this item');
+      setMatchedItems([]);
     }
   } catch (err: any) {
-    console.error('Error fetching matches:', err);
-    console.error('Error details:', {
-      message: err.message,
-      status: err.response?.status,
-      data: err.response?.data,
-      config: err.config
-    });
-    toast.error('Failed to load matches - Check console for details');
+    console.error('❌ Error fetching matches:', err);
+    const errorMsg = err.response?.data?.message || err.message || 'Failed to load matches';
+    setError(errorMsg);
+    toast.error(errorMsg);
   } finally {
     setLoading(false);
   }
@@ -103,7 +100,7 @@ export default function MatchesPage() {
   const fetchUserDetails = async (userId: string) => {
     try {
       setUserDetailsLoading(true);
-      const { data } = await api.get(`/api/users/${userId}`);
+      const { data } = await api.get(`/auth/user-details/${userId}`);
       setSelectedUser(data.data as UserDetails);
     } catch (err: any) {
       console.error('Error fetching user details:', err);
@@ -113,7 +110,7 @@ export default function MatchesPage() {
     }
   };
 
-  const handleViewDetails = async (matchedItem: IMatchedItem) => {
+  const handleViewDetails = async (matchedItem: any) => {
     setSelectedMatch(matchedItem);
     await fetchUserDetails(matchedItem.reporterId);
   };
@@ -166,6 +163,25 @@ export default function MatchesPage() {
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
           <p className="text-gray-600">Loading matches...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-gray-50 py-8 px-4">
+        <div className="max-w-6xl mx-auto">
+          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
+            <h3 className="font-bold">Error Loading Matches</h3>
+            <p>{error}</p>
+            <button
+              onClick={() => fetchItemAndMatches()}
+              className="mt-3 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -235,17 +251,15 @@ export default function MatchesPage() {
                   key={matchedItem._id}
                   className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow"
                 >
-                  {/* Match Score Badge */}
                   <div className="bg-gradient-to-r from-blue-500 to-blue-600 text-white p-4">
                     <div className="text-center">
                       <p className="text-sm opacity-90">Match Score</p>
                       <p className="text-3xl font-bold">
-                        {Math.round(matchedItem.matchScore * 100)}%
+                        {Math.round((matchedItem.matchScore || 0) * 100)}%
                       </p>
                     </div>
                   </div>
 
-                  {/* Image */}
                   {matchedItem.imageUrl && (
                     <div
                       onClick={() => handleViewDetails(matchedItem)}
@@ -259,7 +273,6 @@ export default function MatchesPage() {
                     </div>
                   )}
 
-                  {/* Content */}
                   <div className="p-4">
                     <h3 className="font-bold text-lg mb-2">{matchedItem.title}</h3>
                     <p className="text-gray-600 text-sm mb-3 line-clamp-2">
@@ -284,14 +297,13 @@ export default function MatchesPage() {
                       By: <span className="font-medium underline">{matchedItem.reporterName}</span>
                     </p>
 
-                    {/* Action Buttons */}
                     <div className="flex flex-col gap-2">
                       <button
                         onClick={() => handleStartChat(matchedItem._id)}
                         className="flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
                       >
                         <MessageCircle className="w-4 h-4" />
-                        Chat with User
+                        Chat
                       </button>
                       {item?.type === 'Found' && (
                         <button
@@ -299,7 +311,7 @@ export default function MatchesPage() {
                           className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
                         >
                           <Trash2 className="w-4 h-4" />
-                          Remove Match
+                          Remove
                         </button>
                       )}
                     </div>
@@ -328,7 +340,6 @@ export default function MatchesPage() {
               onClick={(e) => e.stopPropagation()}
               className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto"
             >
-              {/* Close Button */}
               <div className="sticky top-0 flex justify-between items-center p-6 border-b bg-white">
                 <h2 className="text-2xl font-bold">Item Details & User Information</h2>
                 <button
@@ -340,7 +351,6 @@ export default function MatchesPage() {
               </div>
 
               <div className="p-6 space-y-6">
-                {/* Item Image */}
                 {selectedMatch.imageUrl && (
                   <div className="flex justify-center">
                     <img
@@ -351,7 +361,6 @@ export default function MatchesPage() {
                   </div>
                 )}
 
-                {/* Item Details */}
                 <div className="bg-gray-50 rounded-lg p-4">
                   <h3 className="font-bold text-xl mb-4">{selectedMatch.title}</h3>
                   <p className="text-gray-700 mb-4">{selectedMatch.description}</p>
@@ -378,7 +387,6 @@ export default function MatchesPage() {
                   </div>
                 </div>
 
-                {/* User Details */}
                 {userDetailsLoading ? (
                   <div className="flex justify-center py-6">
                     <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
@@ -388,7 +396,6 @@ export default function MatchesPage() {
                     <h3 className="font-bold text-lg mb-4 text-gray-800">Reporter Information</h3>
                     
                     <div className="space-y-3 text-sm">
-                      {/* Common Fields */}
                       <div className="bg-white rounded p-3">
                         <p className="text-gray-500">Name</p>
                         <p className="font-semibold text-gray-800">{selectedUser.name}</p>
@@ -399,7 +406,6 @@ export default function MatchesPage() {
                         <p className="font-semibold text-gray-800">{selectedUser.email}</p>
                       </div>
 
-                      {/* Student Details */}
                       {selectedUser.role === 'Student' && (
                         <>
                           <div className="bg-white rounded p-3">
@@ -424,7 +430,6 @@ export default function MatchesPage() {
                         </>
                       )}
 
-                      {/* Teacher Details */}
                       {selectedUser.role === 'Teacher' && (
                         <>
                           <div className="bg-white rounded p-3">
@@ -442,7 +447,6 @@ export default function MatchesPage() {
                   </div>
                 ) : null}
 
-                {/* Action Buttons */}
                 <div className="flex flex-col gap-3 pt-4 border-t">
                   <button
                     onClick={() => {

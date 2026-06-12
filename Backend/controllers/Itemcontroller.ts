@@ -273,15 +273,40 @@ export const getItems = async (req: AuthRequest, res: Response): Promise<void> =
 };
 
 // ── GET /api/items/:id ─────────────────────────────────────────────────────
+// ── GET /api/items/:id ─────────────────────────────────────────────────────
+// ── GET /api/items/:id ─────────────────────────────────────────────────────
+// ── GET /api/items/:id ─────────────────────────────────────────────────────
 export const getItemById = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const item = await Item.findById(req.params.id).populate('matches.itemId');
+    const { id } = req.params;
+    console.log('🔍 Fetching item with ID:', id);
+
+    // Validate if it's a valid MongoDB ObjectId
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      console.warn('❌ Invalid ObjectId format:', id);
+      res.status(400).json({ success: false, message: 'Invalid item ID format' });
+      return;
+    }
+
+    // Fetch item and populate matches with full item details
+    const item = await Item.findById(id).populate({
+      path: 'matches.itemId',
+      model: 'Item',
+      select: '_id title category description date location type status reporterId reporterName reporterRole imageUrl'
+    });
+    
     if (!item) {
+      console.warn('❌ Item not found:', id);
       res.status(404).json({ success: false, message: 'Item not found' });
       return;
     }
+
+    console.log('✅ Item found:', item._id);
+    console.log('📦 Matches:', item.matches?.length || 0);
+
     res.json({ success: true, data: item });
   } catch (err: any) {
+    console.error('❌ Error in getItemById:', err.message);
     res.status(500).json({ success: false, message: err.message });
   }
 };
