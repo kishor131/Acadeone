@@ -5,6 +5,13 @@ type User = {
     name: string;
     email: string;
     role: 'student' | 'teacher' | 'admin';
+    // ✅ ADD THESE:
+    studentId?: string;
+    teacherId?: string;
+    department?: string;
+    course?: string;
+    semester?: number;
+    designation?: string;
 };
 
 export type AuthContextType = {

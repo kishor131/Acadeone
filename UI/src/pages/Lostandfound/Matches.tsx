@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
 import api from '../../services/api';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, MessageCircle, Trash2, CheckCircle, XCircle } from 'lucide-react';
+import { useAuth } from "../../context/useAuth";
+import { getItems } from "../../services/api";
+import { useNavigate } from 'react-router-dom';
 
 interface IMatch {
   itemId: string;
@@ -29,139 +31,190 @@ interface IMatchedItem {
 interface UserDetails {
   _id: string;
   name: string;
-  email: string;
-  role: 'Student' | 'Teacher';
-  studentId?: string;
-  department?: string;
-  course?: string;
-  semester?: string;
-  teacherId?: string;
-  designation?: string;
+  role: 'student' | 'teacher';
 }
 
-export default function MatchesPage() {
-  const { itemId } = useParams<{ itemId: string }>();
-  const navigate = useNavigate();
-  const [item, setItem] = useState<IMatchedItem | null>(null);
-  const [matchedItems, setMatchedItems] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
-  const [selectedUser, setSelectedUser] = useState<UserDetails | null>(null);
-  const [userDetailsLoading, setUserDetailsLoading] = useState(false);
-
-  useEffect(() => {
-    if (!itemId) {
-      setError('No item ID provided');
-      setLoading(false);
-      return;
-    }
-    fetchItemAndMatches();
-  }, [itemId]);
-
-const fetchItemAndMatches = async () => {
-  try {
-    setLoading(true);
-    setError(null);
-    
-    console.log('📥 Fetching item with ID:', itemId);
-    
-    const { data } = await api.get(`/api/items/${itemId}`);
-    console.log('✅ Item fetched:', data);
-    
-    const mainItem = data.data;
-    setItem(mainItem);
-
-    // ✅ Now matches.itemId should be full objects!
-    if (mainItem.matches && mainItem.matches.length > 0) {
-      console.log('📦 Matches found:', mainItem.matches.length);
-      
-      const matchedItemsData = mainItem.matches.map((match: any) => ({
-        ...match.itemId,
-        matchScore: match.score,
-      }));
-      
-      console.log('✅ Processed matches:', matchedItemsData);
-      setMatchedItems(matchedItemsData);
-    } else {
-      console.log('⚠️ No matches for this item');
-      setMatchedItems([]);
-    }
-  } catch (err: any) {
-    console.error('❌ Error fetching matches:', err);
-    const errorMsg = err.response?.data?.message || err.message || 'Failed to load matches';
-    setError(errorMsg);
-    toast.error(errorMsg);
-  } finally {
-    setLoading(false);
-  }
+// ── Utility: Generate consistent room ID from match data ────────────────
+const generateRoomId = (userId: string, matchId: string): string => {
+  // Create a consistent room ID by sorting user IDs
+  // Format: "match_{matchId}" for simplicity
+  return `match_${matchId}`;
 };
 
-  const fetchUserDetails = async (userId: string) => {
-    try {
-      setUserDetailsLoading(true);
-      const { data } = await api.get(`/auth/user-details/${userId}`);
-      setSelectedUser(data.data as UserDetails);
-    } catch (err: any) {
-      console.error('Error fetching user details:', err);
-      toast.error('Failed to load user details');
-    } finally {
-      setUserDetailsLoading(false);
-    }
-  };
+export default function MatchesPage() {
+  const { user } = useAuth();
+  const navigate = useNavigate();
 
-  const handleViewDetails = async (matchedItem: any) => {
+  const [matchedItems, setMatchedItems] = useState<Array<any>>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filterType, setFilterType] = useState<'all' | 'lost' | 'found'>('all');
+
+  const [selectedMatch, setSelectedMatch] = useState<any | null>(null);
+  const [selectedUser, setSelectedUser] = useState<UserDetails | null>(null);
+
+  useEffect(() => {
+    if (!user?._id) return;
+
+    const fetchMatches = async () => {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const res = await getItems(user._id);
+        const userItems = res.data.data || [];
+
+        const allMatches: Array<any> = [];
+
+        userItems.forEach((item: any) => {
+          if (item.matches && item.matches.length > 0) {
+            item.matches.forEach((match: any) => {
+              if (match.itemId) {
+                allMatches.push({
+                  ...match.itemId,
+                  matchScore: match.score,
+                  sourceItem: {
+                    _id: item._id,
+                    title: item.title,
+                    type: item.type,
+                  },
+                });
+              }
+            });
+          }
+        });
+
+        setMatchedItems(allMatches);
+      } catch (err: any) {
+        console.error(err);
+        setError("Failed to load matches");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchMatches();
+  }, [user?._id]);
+
+  const handleViewDetails = (matchedItem: any) => {
     setSelectedMatch(matchedItem);
-    await fetchUserDetails(matchedItem.reporterId);
+    
+    const userDetails: UserDetails = {
+      _id: matchedItem.reporterId,
+      name: matchedItem.reporterName || 'Unknown',
+      role: matchedItem.reporterRole || 'student',
+    };
+    
+    setSelectedUser(userDetails);
   };
 
-  const handleStartChat = (matchedItemId: string) => {
-    navigate(`/lost-and-found/chat/${itemId}/${matchedItemId}`);
+  // ── Start Chat with proper room ID, matchId, and receiver info ────────
+  const handleStartChat = (matchedItem: any) => {
+    if (!user?._id || !matchedItem?._id || !matchedItem?.reporterId) {
+      toast.error('Missing information to start chat');
+      return;
+    }
+
+    // Generate room ID
+    const roomId = generateRoomId(user._id, matchedItem._id);
+
+    // Navigate with all required params
+    const chatParams = new URLSearchParams({
+      room: roomId,
+      matchId: matchedItem._id,
+      receiverId: matchedItem.reporterId,
+      receiverName: matchedItem.reporterName || 'Unknown',
+    });
+
+    navigate(`/lost-and-found/chat?${chatParams.toString()}`);
   };
 
-  const handleReceived = async () => {
+  const handleReceived = async (matchedItem: any) => {
+    if (!matchedItem?._id || !user?._id || !matchedItem?.sourceItem?._id) return;
+    
     try {
-      await api.post(`/api/items/${itemId}/mark-received`, {
-        matchedItemId: selectedMatch?._id,
+      await api.post('/claims', {
+        itemId: matchedItem._id,
+        claimerId: user._id,
+        claimerName: user.name,
+        claimerRole: user.role,
+        message: `Claimed item: ${matchedItem.title}`,
       });
-      toast.success('Item marked as received!');
+
+      toast.success('Item claimed! Admin has been notified.');
       setSelectedMatch(null);
-      fetchItemAndMatches();
-    } catch (err: any) {
-      toast.error('Failed to mark as received');
+
+      const res = await getItems(user._id);
+      const userItems = res.data.data || [];
+
+      const allMatches: Array<any> = [];
+      userItems.forEach((item: any) => {
+        if (item.matches && item.matches.length > 0) {
+          item.matches.forEach((match: any) => {
+            if (match.itemId) {
+              allMatches.push({
+                ...match.itemId,
+                matchScore: match.score,
+                sourceItem: {
+                  _id: item._id,
+                  title: item.title,
+                  type: item.type,
+                },
+              });
+            }
+          });
+        }
+      });
+
+      setMatchedItems(allMatches);
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to claim item');
     }
   };
 
-  const handleNotMine = async () => {
+  const handleNotMine = async (matchedItem: any) => {
+    if (!matchedItem?._id || !matchedItem?.sourceItem?._id) return;
+
     try {
-      await api.post(`/api/items/${itemId}/remove-match`, {
-        matchedItemId: selectedMatch?._id,
+      await api.put(`/items/${matchedItem.sourceItem._id}`, {
+        status: 'Approved',
       });
-      toast.success('Match removed');
+
+      toast.success('Match removed from your list');
       setSelectedMatch(null);
-      fetchItemAndMatches();
-    } catch (err: any) {
+      setMatchedItems(matchedItems.filter((m) => m._id !== matchedItem._id));
+    } catch (err) {
+      console.error(err);
       toast.error('Failed to remove match');
     }
   };
 
   const handleRemoveMatch = async (matchedItemId: string) => {
     try {
-      await api.post(`/api/items/${itemId}/remove-match`, {
-        matchedItemId,
+      await api.put(`/items/${matchedItemId}`, {
+        status: 'Approved',
       });
-      toast.success('Match removed');
-      setMatchedItems(matchedItems.filter(m => m._id !== matchedItemId));
-    } catch (err: any) {
+
+      toast.success('Match removed from your list');
+      setMatchedItems(matchedItems.filter((m) => m._id !== matchedItemId));
+    } catch (err) {
+      console.error(err);
       toast.error('Failed to remove match');
     }
   };
+
+  const filteredMatches = matchedItems.filter(item => {
+    if (filterType === 'lost') return item.sourceItem?.type === 'Lost';
+    if (filterType === 'found') return item.sourceItem?.type === 'Found';
+    return true;
+  });
 
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4"></div>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4" />
           <p className="text-gray-600">Loading matches...</p>
         </div>
       </div>
@@ -175,12 +228,6 @@ const fetchItemAndMatches = async () => {
           <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-lg">
             <h3 className="font-bold">Error Loading Matches</h3>
             <p>{error}</p>
-            <button
-              onClick={() => fetchItemAndMatches()}
-              className="mt-3 px-4 py-2 bg-red-600 text-white rounded hover:bg-red-700"
-            >
-              Retry
-            </button>
           </div>
         </div>
       </div>
@@ -190,63 +237,53 @@ const fetchItemAndMatches = async () => {
   return (
     <div className="min-h-screen bg-gray-50 py-8 px-4">
       <div className="max-w-6xl mx-auto">
-        {/* Main Item Card */}
-        {item && (
-          <div className="bg-white rounded-lg shadow-md p-6 mb-8">
-            <div className="flex gap-6 flex-col lg:flex-row">
-              {item.imageUrl && (
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  className="w-48 h-48 object-cover rounded-lg flex-shrink-0"
-                />
-              )}
-              <div className="flex-1">
-                <h1 className="text-3xl font-bold mb-2">{item.title}</h1>
-                <p className="text-gray-600 mb-4">{item.description}</p>
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-gray-500 font-medium">Type</p>
-                    <p className={`font-semibold ${item.type === 'Lost' ? 'text-red-600' : 'text-green-600'}`}>
-                      {item.type}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 font-medium">Category</p>
-                    <p className="font-semibold">{item.category}</p>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 font-medium">Date</p>
-                    <p className="font-semibold">{item.date}</p>
-                  </div>
-                  <div>
-                    <p className="text-gray-500 font-medium">Location</p>
-                    <p className="font-semibold">{item.location}</p>
-                  </div>
-                </div>
-                <p className="text-sm text-gray-500 mt-4">
-                  Reported by: <span className="font-medium">{item.reporterName}</span>
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
+        <div className="mb-6 flex gap-3 flex-wrap">
+          <button
+            onClick={() => setFilterType('all')}
+            className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+              filterType === 'all' 
+                ? 'bg-blue-500 text-white' 
+                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+            }`}
+          >
+            All Matches ({matchedItems.length})
+          </button>
+          <button
+            onClick={() => setFilterType('lost')}
+            className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+              filterType === 'lost' 
+                ? 'bg-red-500 text-white' 
+                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+            }`}
+          >
+            My Lost Items ({matchedItems.filter(m => m.sourceItem?.type === 'Lost').length})
+          </button>
+          <button
+            onClick={() => setFilterType('found')}
+            className={`px-4 py-2 rounded-lg font-medium transition-colors ${
+              filterType === 'found' 
+                ? 'bg-green-500 text-white' 
+                : 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+            }`}
+          >
+            My Found Items ({matchedItems.filter(m => m.sourceItem?.type === 'Found').length})
+          </button>
+        </div>
 
-        {/* Matches Section */}
         <div>
           <h2 className="text-2xl font-bold mb-6">
-            Possible Matches ({matchedItems.length})
+            {filterType === 'all' && 'All Matches'}
+            {filterType === 'lost' && 'My Lost Items - Matches'}
+            {filterType === 'found' && 'My Found Items - Matches'}
           </h2>
 
-          {matchedItems.length === 0 ? (
+          {filteredMatches.length === 0 ? (
             <div className="bg-white rounded-lg shadow-md p-8 text-center">
-              <p className="text-gray-600 text-lg">
-                No matches found yet. Check back later!
-              </p>
+              <p className="text-gray-600 text-lg">No matches in this category yet. Check back later!</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {matchedItems.map((matchedItem: any) => (
+              {filteredMatches.map((matchedItem: any) => (
                 <div
                   key={matchedItem._id}
                   className="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow"
@@ -254,15 +291,13 @@ const fetchItemAndMatches = async () => {
                   <div className="bg-gradient-to-r from-blue-500 to-blue-600 text-white p-4">
                     <div className="text-center">
                       <p className="text-sm opacity-90">Match Score</p>
-                      <p className="text-3xl font-bold">
-                        {Math.round((matchedItem.matchScore || 0) * 100)}%
-                      </p>
+                      <p className="text-3xl font-bold">{Math.round((matchedItem.matchScore || 0) * 100)}%</p>
                     </div>
                   </div>
 
                   {matchedItem.imageUrl && (
-                    <div
-                      onClick={() => handleViewDetails(matchedItem)}
+                    <div 
+                      onClick={() => handleViewDetails(matchedItem)} 
                       className="cursor-pointer overflow-hidden group"
                     >
                       <img
@@ -275,9 +310,7 @@ const fetchItemAndMatches = async () => {
 
                   <div className="p-4">
                     <h3 className="font-bold text-lg mb-2">{matchedItem.title}</h3>
-                    <p className="text-gray-600 text-sm mb-3 line-clamp-2">
-                      {matchedItem.description}
-                    </p>
+                    <p className="text-gray-600 text-sm mb-3 line-clamp-2">{matchedItem.description}</p>
 
                     <div className="grid grid-cols-2 gap-2 text-xs mb-4">
                       <div>
@@ -292,26 +325,48 @@ const fetchItemAndMatches = async () => {
                       </div>
                     </div>
 
-                    <p className="text-xs text-gray-500 mb-4 cursor-pointer hover:text-blue-600"
-                       onClick={() => handleViewDetails(matchedItem)}>
+                    <p
+                      className="text-xs text-gray-500 mb-4 cursor-pointer hover:text-blue-600"
+                      onClick={() => handleViewDetails(matchedItem)}
+                    >
                       By: <span className="font-medium underline">{matchedItem.reporterName}</span>
                     </p>
 
                     <div className="flex flex-col gap-2">
                       <button
-                        onClick={() => handleStartChat(matchedItem._id)}
+                        onClick={() => handleStartChat(matchedItem)}
                         className="flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
                       >
                         <MessageCircle className="w-4 h-4" />
                         Chat
                       </button>
-                      {item?.type === 'Found' && (
+
+                      {matchedItem.sourceItem?.type === 'Lost' && (
+                        <>
+                          <button
+                            onClick={() => handleReceived(matchedItem)}
+                            className="flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            Received
+                          </button>
+                          <button
+                            onClick={() => handleNotMine(matchedItem)}
+                            className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
+                          >
+                            <XCircle className="w-4 h-4" />
+                            Not Mine
+                          </button>
+                        </>
+                      )}
+
+                      {matchedItem.sourceItem?.type === 'Found' && (
                         <button
                           onClick={() => handleRemoveMatch(matchedItem._id)}
                           className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-2 px-4 rounded-lg transition-colors text-sm"
                         >
                           <Trash2 className="w-4 h-4" />
-                          Remove
+                          Remove Match
                         </button>
                       )}
                     </div>
@@ -321,182 +376,151 @@ const fetchItemAndMatches = async () => {
             </div>
           )}
         </div>
-      </div>
 
-      {/* User Details Modal */}
-      <AnimatePresence>
-        {selectedMatch && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4"
-            onClick={() => setSelectedMatch(null)}
-          >
+        {/* ── Details Modal ──────────────────────────────────────────── */}
+        <AnimatePresence>
+          {selectedMatch && (
             <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              className="bg-white rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
+              onClick={() => setSelectedMatch(null)}
             >
-              <div className="sticky top-0 flex justify-between items-center p-6 border-b bg-white">
-                <h2 className="text-2xl font-bold">Item Details & User Information</h2>
-                <button
-                  onClick={() => setSelectedMatch(null)}
-                  className="p-1 hover:bg-gray-100 rounded-lg transition"
-                >
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-
-              <div className="p-6 space-y-6">
-                {selectedMatch.imageUrl && (
-                  <div className="flex justify-center">
-                    <img
-                      src={selectedMatch.imageUrl}
-                      alt={selectedMatch.title}
-                      className="max-w-md w-full h-auto rounded-lg shadow-lg"
-                    />
+              <motion.div
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="p-4 border-b flex items-center justify-between sticky top-0 bg-white">
+                  <div>
+                    <h3 className="font-bold text-lg">Match Details</h3>
+                    <p className="text-sm text-gray-600">Score: {Math.round((selectedMatch?.matchScore || 0) * 100)}%</p>
                   </div>
-                )}
-
-                <div className="bg-gray-50 rounded-lg p-4">
-                  <h3 className="font-bold text-xl mb-4">{selectedMatch.title}</h3>
-                  <p className="text-gray-700 mb-4">{selectedMatch.description}</p>
-                  
-                  <div className="grid grid-cols-2 gap-4 text-sm">
-                    <div>
-                      <p className="text-gray-500 font-medium">Type</p>
-                      <p className={`font-semibold ${selectedMatch.type === 'Lost' ? 'text-red-600' : 'text-green-600'}`}>
-                        {selectedMatch.type}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500 font-medium">Category</p>
-                      <p className="font-semibold">{selectedMatch.category}</p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500 font-medium">Date</p>
-                      <p className="font-semibold">{selectedMatch.date}</p>
-                    </div>
-                    <div>
-                      <p className="text-gray-500 font-medium">Location</p>
-                      <p className="font-semibold">{selectedMatch.location}</p>
-                    </div>
-                  </div>
+                  <button
+                    onClick={() => setSelectedMatch(null)}
+                    className="p-2 rounded-lg hover:bg-gray-100"
+                    aria-label="Close"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
 
-                {userDetailsLoading ? (
-                  <div className="flex justify-center py-6">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-                  </div>
-                ) : selectedUser ? (
-                  <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-lg p-4">
-                    <h3 className="font-bold text-lg mb-4 text-gray-800">Reporter Information</h3>
-                    
-                    <div className="space-y-3 text-sm">
-                      <div className="bg-white rounded p-3">
-                        <p className="text-gray-500">Name</p>
-                        <p className="font-semibold text-gray-800">{selectedUser.name}</p>
+                <div className="p-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {selectedMatch?.imageUrl && (
+                      <img
+                        src={selectedMatch.imageUrl}
+                        alt={selectedMatch?.title}
+                        className="w-full h-56 object-cover rounded-lg"
+                      />
+                    )}
+
+                    <div>
+                      <p className="text-gray-500 text-sm">Title</p>
+                      <p className="font-semibold">{selectedMatch?.title}</p>
+
+                      <p className="text-gray-500 text-sm mt-3">Description</p>
+                      <p className="text-sm text-gray-700">{selectedMatch?.description}</p>
+
+                      <div className="mt-3 grid grid-cols-2 gap-3">
+                        <div>
+                          <p className="text-gray-500 text-sm">Type</p>
+                          <p className={`font-semibold ${selectedMatch?.type === 'Lost' ? 'text-red-600' : 'text-green-600'}`}>
+                            {selectedMatch?.type}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-gray-500 text-sm">Category</p>
+                          <p className="font-semibold">{selectedMatch?.category}</p>
+                        </div>
+                        <div>
+                          <p className="text-gray-500 text-sm">Date</p>
+                          <p className="font-semibold">{selectedMatch?.date}</p>
+                        </div>
+                        <div>
+                          <p className="text-gray-500 text-sm">Location</p>
+                          <p className="font-semibold">{selectedMatch?.location}</p>
+                        </div>
                       </div>
-
-                      <div className="bg-white rounded p-3">
-                        <p className="text-gray-500">Email</p>
-                        <p className="font-semibold text-gray-800">{selectedUser.email}</p>
-                      </div>
-
-                      {selectedUser.role === 'Student' && (
-                        <>
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Student ID</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.studentId || 'N/A'}</p>
-                          </div>
-
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Department</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.department || 'N/A'}</p>
-                          </div>
-
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Course</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.course || 'N/A'}</p>
-                          </div>
-
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Semester</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.semester || 'N/A'}</p>
-                          </div>
-                        </>
-                      )}
-
-                      {selectedUser.role === 'Teacher' && (
-                        <>
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Teacher ID</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.teacherId || 'N/A'}</p>
-                          </div>
-
-                          <div className="bg-white rounded p-3">
-                            <p className="text-gray-500">Designation</p>
-                            <p className="font-semibold text-gray-800">{selectedUser.designation || 'N/A'}</p>
-                          </div>
-                        </>
-                      )}
                     </div>
                   </div>
-                ) : null}
 
-                <div className="flex flex-col gap-3 pt-4 border-t">
-                  <button
-                    onClick={() => {
-                      handleStartChat(selectedMatch._id);
-                      setSelectedMatch(null);
-                    }}
-                    className="flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
-                  >
-                    <MessageCircle className="w-5 h-5" />
-                    Chat with User
-                  </button>
-
-                  {item?.type === 'Lost' && (
-                    <>
-                      <button
-                        onClick={handleReceived}
-                        className="flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
-                      >
-                        <CheckCircle className="w-5 h-5" />
-                        Received
-                      </button>
-
-                      <button
-                        onClick={handleNotMine}
-                        className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
-                      >
-                        <XCircle className="w-5 h-5" />
-                        Not Mine
-                      </button>
-                    </>
+                  {selectedUser && (
+                    <div className="mt-4 pt-4 border-t">
+                      <h4 className="font-bold text-sm mb-3">Reporter</h4>
+                      <div className="bg-gray-50 rounded-lg p-3 space-y-2">
+                        <p className="font-semibold text-sm">{selectedUser.name}</p>
+                        <p className="text-sm text-gray-600">Role: {selectedUser.role === 'teacher' ? 'Teacher' : 'Student'}</p>
+                      </div>
+                    </div>
                   )}
 
-                  {item?.type === 'Found' && (
+                  <div className="mt-5 flex flex-col sm:flex-row gap-3 justify-end">
                     <button
                       onClick={() => {
-                        handleRemoveMatch(selectedMatch._id);
+                        handleStartChat(selectedMatch);
                         setSelectedMatch(null);
                       }}
-                      className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white font-semibold py-3 px-4 rounded-lg transition-colors"
+                      className="px-4 py-2 bg-blue-500 hover:bg-blue-600 text-white rounded-lg font-semibold flex items-center justify-center gap-2"
                     >
-                      <Trash2 className="w-5 h-5" />
-                      Remove Match
+                      <MessageCircle className="w-4 h-4" />
+                      Chat
                     </button>
-                  )}
+
+                    {selectedMatch?.sourceItem?.type === 'Lost' && (
+                      <>
+                        <button
+                          onClick={() => {
+                            handleReceived(selectedMatch);
+                            setSelectedMatch(null);
+                          }}
+                          className="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-lg font-semibold flex items-center justify-center gap-2"
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                          Received
+                        </button>
+                        <button
+                          onClick={() => {
+                            handleNotMine(selectedMatch);
+                            setSelectedMatch(null);
+                          }}
+                          className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg font-semibold flex items-center justify-center gap-2"
+                        >
+                          <XCircle className="w-4 h-4" />
+                          Not Mine
+                        </button>
+                      </>
+                    )}
+
+                    {selectedMatch?.sourceItem?.type === 'Found' && (
+                      <button
+                        onClick={() => {
+                          handleRemoveMatch(selectedMatch?._id);
+                          setSelectedMatch(null);
+                        }}
+                        className="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg font-semibold flex items-center justify-center gap-2"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Remove Match
+                      </button>
+                    )}
+
+                    <button
+                      onClick={() => setSelectedMatch(null)}
+                      className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-900 rounded-lg font-semibold"
+                    >
+                      Close
+                    </button>
+                  </div>
                 </div>
-              </div>
+              </motion.div>
             </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </AnimatePresence>
+      </div>
     </div>
   );
 }

@@ -72,6 +72,7 @@ function DashboardLayout() {
           { label: "Attendance",   icon: CalendarCheck,  key: "attendances",         path: "/teacher/attendances" },
           { label: "My Classes",   icon: CalendarCheck,  key: "myclasseschedule",         path: "/teacher/myclasseschedule" },
           {label:"Notes Upload", icon: FileText, key:"notes-upload", path:"/teacher/notes-upload"},
+          {label:"Live Dashboard", icon: LayoutDashboard, key:"livedashboard", path:"/teacher/livedashboard"},
           lostFoundItem,
         ];
       case "admin":

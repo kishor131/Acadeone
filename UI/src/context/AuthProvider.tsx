@@ -6,8 +6,12 @@ type User = {
     name: string;
     email: string;
     role: 'student' | 'teacher' | 'admin';
-    studentId?: string;
+     studentId?: string;
     teacherId?: string;
+    department?: string;
+    course?: string;
+    semester?: number;
+    designation?: string;
 };
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
@@ -83,8 +87,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
             name: userData.name,
             email: userData.email,
             role: userData.role as 'student' | 'teacher' | 'admin',
-            studentId: userData.studentId,
-            teacherId: userData.teacherId,
+           studentId: userData.studentId,
+                teacherId: userData.teacherId,
+                department: userData.department,
+                course: userData.course,
+                semester: userData.semester,
+                designation: userData.designation,
         };
         setUser(typedUser);
     } catch (error: unknown) {

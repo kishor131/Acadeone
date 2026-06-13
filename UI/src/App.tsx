@@ -29,6 +29,7 @@ import TeacherPendingApproval from './pages/teacher/TeacherPendingApproval';
 import ProctoringReports from "./pages/teacher/ProctoringReports";
 import MyClassesSchedule from './pages/teacher/Myclasseschedule';
 import TeacherNotes from "./pages/teacher/TeacherNotes";
+import Livedashboard from "./pages/teacher/LiveDashboard";
 
 /* Admin */
 import AdminOverview from "./pages/Admin/AdminOverview";
@@ -87,6 +88,7 @@ function App() {
         <Route path= "proctoringreports"element={<ProctoringReports />} />
         <Route path= "myclasseschedule"element={<MyClassesSchedule />}/>
         <Route path= "notes-upload" element={<TeacherNotes />} />
+        <Route path= "livedashboard" element={<Livedashboard />} />
       </Route>
 
       {/* ================= ADMIN ================= */}
@@ -112,7 +114,8 @@ function App() {
   {/* User Routes */}
   <Route path="report-lost" element={<ReportLost />} />
   <Route path="report-found" element={<ReportFound />} />
-  <Route path="matches" element={<Matches />} />
+ <Route path="matches" element={<Matches />} />
+
   <Route path="chat/:itemId/:matchedItemId" element={<Chat />} />
   <Route path="my-reports" element={<MyReports />} />
 

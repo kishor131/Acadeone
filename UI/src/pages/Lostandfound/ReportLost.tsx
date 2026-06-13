@@ -72,6 +72,13 @@ const ReportLost: React.FC = () => {
       data.append("reporterName", user.name);
       data.append("reporterRole", user.role);
       data.append("type", "Lost");
+      data.append("reporterEmail", user.email || "");
+data.append("reporterStudentId", user.studentId || "");
+data.append("reporterTeacherId", user.teacherId || "");
+data.append("reporterDepartment", user.department || "");
+data.append("reporterCourse", user.course || "");
+data.append("reporterSemester", user.semester?.toString() || "");
+data.append("reporterDesignation", user.designation || "");
       data.append("image", imageFile);
 
       await reportItem(data);

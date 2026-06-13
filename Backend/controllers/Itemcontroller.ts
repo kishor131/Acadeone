@@ -145,23 +145,32 @@ export const createItem = async (req: AuthRequest, res: Response): Promise<void>
    
     console.log('💾 Creating item in DB with status = Pending...');
    
-    const item = await Item.create({
-      title,
-      category,
-      description: description || '',
-      date,
-      location,
-      type,
-      reporterId,
-      reporterName,
-      reporterRole,
-      imageUrl,
-      imagePublicId,
-      imageFilename,
-      embedding,
-      status: 'Pending', 
-
-    }); 
+console.log('💾 Creating item in DB with status = Pending...');
+   
+const item = await Item.create({
+  title,
+  category,
+  description: description || '',
+  date,
+  location,
+  type,
+  reporterId,
+  reporterName,
+  reporterRole,
+  imageUrl,
+  imagePublicId,
+  imageFilename,
+  embedding,
+  status: 'Pending',
+  // ✅ ADD THESE USER DETAILS FROM req.body:
+  reporterEmail: req.body.reporterEmail || null,
+  reporterStudentId: req.body.reporterStudentId || null,
+  reporterTeacherId: req.body.reporterTeacherId || null,
+  reporterDepartment: req.body.reporterDepartment || null,
+  reporterCourse: req.body.reporterCourse || null,
+  reporterSemester: req.body.reporterSemester || null,
+  reporterDesignation: req.body.reporterDesignation || null,
+});
 
     console.log(`✅ Item created: ${item._id} with status = Pending`);
     console.log('⏸️ Matching will happen when admin approves this item');
@@ -255,7 +264,6 @@ export const approveItem = async (req: AuthRequest, res: Response): Promise<void
   }
 };
 
-// ── GET /api/items ─────────────────────────────────────────────────────────
 export const getItems = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { reporterId } = req.query;
@@ -263,7 +271,10 @@ export const getItems = async (req: AuthRequest, res: Response): Promise<void> =
     if (reporterId) filter.reporterId = reporterId as string;
 
     const items = await Item.find(filter)
-      .populate('matches.itemId')
+      .populate({
+        path: 'matches.itemId',
+        select: '_id title category description date location type status reporterId reporterName reporterRole imageUrl reporterEmail reporterStudentId reporterTeacherId reporterDepartment reporterCourse reporterSemester reporterDesignation'  // ✅ ADD ALL THESE FIELDS
+      })
       .sort({ createdAt: -1 });
 
     res.json({ success: true, data: items });
@@ -271,7 +282,6 @@ export const getItems = async (req: AuthRequest, res: Response): Promise<void> =
     res.status(500).json({ success: false, message: err.message });
   }
 };
-
 // ── GET /api/items/:id ─────────────────────────────────────────────────────
 // ── GET /api/items/:id ─────────────────────────────────────────────────────
 // ── GET /api/items/:id ─────────────────────────────────────────────────────
@@ -281,18 +291,16 @@ export const getItemById = async (req: AuthRequest, res: Response): Promise<void
     const { id } = req.params;
     console.log('🔍 Fetching item with ID:', id);
 
-    // Validate if it's a valid MongoDB ObjectId
     if (!mongoose.Types.ObjectId.isValid(id)) {
       console.warn('❌ Invalid ObjectId format:', id);
       res.status(400).json({ success: false, message: 'Invalid item ID format' });
       return;
     }
 
-    // Fetch item and populate matches with full item details
     const item = await Item.findById(id).populate({
       path: 'matches.itemId',
       model: 'Item',
-      select: '_id title category description date location type status reporterId reporterName reporterRole imageUrl'
+      select: '_id title category description date location type status reporterId reporterName reporterRole imageUrl reporterEmail reporterStudentId reporterTeacherId reporterDepartment reporterCourse reporterSemester reporterDesignation'  // ✅ ADD ALL THESE FIELDS
     });
     
     if (!item) {
@@ -302,7 +310,6 @@ export const getItemById = async (req: AuthRequest, res: Response): Promise<void
     }
 
     console.log('✅ Item found:', item._id);
-    console.log('📦 Matches:', item.matches?.length || 0);
 
     res.json({ success: true, data: item });
   } catch (err: any) {

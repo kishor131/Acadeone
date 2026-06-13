@@ -28,6 +28,13 @@ export interface IItem extends Document {
 const MatchSchema = new Schema<IMatch>({
   itemId: { type: Schema.Types.ObjectId, ref: 'Item', required: true },
   score:  { type: Number, required: true },
+  reporterEmail: { type: String, default: null },
+reporterStudentId: { type: String, default: null },
+reporterTeacherId: { type: String, default: null },
+reporterDepartment: { type: String, default: null },
+reporterCourse: { type: String, default: null },
+reporterSemester: { type: Number, default: null },
+reporterDesignation: { type: String, default: null },
 });
 
 const ItemSchema = new Schema<IItem>(

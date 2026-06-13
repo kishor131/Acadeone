@@ -390,8 +390,9 @@ export const deleteClaim = (id: string): Promise<AxiosResponse> =>
 /**
  * Fetch all messages for a chat room
  */
-export const getMessages = (roomId: string): Promise<AxiosResponse> =>
-    API.get(`/messages/${roomId}`);
+export const getMessages = (roomId: string) => {
+  return API.get(`/messages/${roomId}`);
+};
 
 /**
  * Send a message (text or with image via multipart)
@@ -404,18 +405,20 @@ export const sendMessage = (formData: FormData): Promise<AxiosResponse> =>
 /**
  * Soft-delete a message
  */
-export const deleteMessage = (messageId: string, userId: string): Promise<AxiosResponse> =>
-    API.put(`/messages/${messageId}/delete`, { userId });
+export const deleteMessage = (messageId: string, userId: string) => {
+  return API.put(`/messages/${messageId}/delete`, {
+    userId, // Backend will validate this is the sender
+  });
+};
 
 /**
  * Upload an image and get back { imageUrl }
  */
-export const uploadChatImage = (file: File): Promise<AxiosResponse> => {
-    const form = new FormData();
-    form.append('image', file);
-    return API.post('/messages/upload', form, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-    });
+export const uploadChatImage = (file: File) => {
+  const formData = new FormData();
+  formData.append('image', file);
+  // Let Axios auto-set Content-Type for multipart
+  return API.post('/upload', formData);
 };
 
 // ── Admin: User Management ────────────────────────────────────────────────────
@@ -562,4 +565,41 @@ export const getNotes = (params: {
 // Teacher: delete a note
 export const deleteNote = (id: string): Promise<AxiosResponse> =>
   API.delete(`/notes/${id}`);
+//conversation---------------
+export const getConversations = () => {
+  return API.get('/conversations');
+};
+export const getConversation = (conversationId: string) => {
+  return API.get(`/conversations/${conversationId}`);
+};
+export const markConversationAsRead = (conversationId: string) => {
+  return API.put(`/conversations/${conversationId}/mark-as-read`);
+};
+export const deleteConversation = (conversationId: string) => {
+  return API.delete(`/conversations/${conversationId}`);
+};
+export const getTotalUnreadCount = async (): Promise<number> => {
+  try {
+    const response = await getConversations();
+    const conversations = response.data.data || [];
+    return conversations.reduce(
+      (sum: number, conv: any) => sum + (conv.unreadCount || 0),
+      0
+    );
+  } catch (err) {
+    console.error('Failed to get unread count:', err);
+    return 0;
+  }
+};
+export const createConversation = (
+  matchId: string,
+  senderId: string,
+  receiverId: string
+) => {
+  return API.post('/conversations', {
+    matchId,
+    senderId,
+    receiverId,
+  });
+};
 export default API;

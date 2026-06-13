@@ -35,6 +35,7 @@ import {
   getTeacherDashboardStats,
   getStudentDashboardStats 
 } from './activityService';
+import conversationRoutes from './routes/Conversationroutes';
 
 // ─────────────────────────────────────────
 // App Setup
@@ -447,7 +448,8 @@ mongoose
     console.error('❌ MongoDB Connection Error:', err);
     process.exit(1);
   });
-
+app.use('/api/conversations', conversationRoutes);
+app.use('/api/messages', messageRoutes);
 // ═════════════════════════════════════════════════════════════════════
 // EXPORT FOR ACTIVITY SERVICE USAGE
 // ═════════════════════════════════════════════════════════════════════

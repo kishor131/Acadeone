@@ -183,8 +183,13 @@ export const verifyOTPAndRegister = async (
                 name: user.name,
                 email: user.email,
                 role: user.role,
-                studentId: user.studentId,
-                teacherId: user.teacherId,
+                     studentId: user.studentId,
+        teacherId: user.teacherId,
+        department: user.department,
+        course: user.course,
+        semester: user.semester,
+        designation: user.designation,
+
             }
         });
     } catch (err: any) {
@@ -261,6 +266,10 @@ export const loginUser = async (
                 role: user.role,
                 studentId: user.studentId,
                 teacherId: user.teacherId,
+                department: user.department,
+                course: user.course,
+                semester: user.semester,
+                designation: user.designation,
                 status: user.status
             }
         });

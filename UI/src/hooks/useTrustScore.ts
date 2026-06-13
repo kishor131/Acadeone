@@ -1,129 +1,129 @@
-import { useState, useRef, useCallback } from 'react';
-import { getSocket } from '../services/socket';
-import { flagViolation } from '../services/flagViolation';
+import { useRef, useCallback } from 'react';
 
-// ─────────────────────────────────────────
-// Penalty weights (matches old JS project)
-// ─────────────────────────────────────────
-const PENALTY_MAP: Record<string, number> = {
-  // YOLO object detections — dynamic: conf × 20
-  object_phone:        0, // handled dynamically
-  object_notebook:     0,
-  object_smartwatch:   0,
+type ViolationType = string;
 
-  // Fixed penalties
-  multiple_faces:         20,
-  extra_person_detected:  20,
-  head_large_turn:        15,
-  conversation_detected:  15,
-  face_absent:            10,
-  no_face_detected:       10,
-  head_frequent:          10,
-  eye_frequent:           10,
-  suspicious_eye_movement:10,
-  tab_violation:          10,
-  fullscreen_exit:        10,
+interface PenaltyMap {
+  [key: string]: number | ((conf: number) => number);
+}
+
+const PENALTIES: PenaltyMap = {
+  object_phone:      (conf: number) => conf >= 0.6 ? Math.round(conf * 20) : 0,
+  object_notebook:   (conf: number) => conf >= 0.6 ? Math.round(conf * 20) : 0,
+  object_smartwatch: (conf: number) => conf >= 0.6 ? Math.round(conf * 20) : 0,
+
+  sustained_speech:      0,
+  conversation_detected: 15,
+
+  head_slight_turn: 0,
+  head_large_turn:  15,
+  head_up:          0,
+  head_down:        0,
+  head_frequent:    10,
+
+  suspicious_eye_movement: 0,
+  eye_frequent:            10,
+
+  multiple_faces: 20,
+  face_absent:    10,
+
+  tab_violation: 10,
 };
 
-// These types only show a warning UI — no score deduction
-const WARNING_ONLY_TYPES = new Set([
-  'sustained_speech',
-  'head_slight_turn',
-  'head_up',
-  'head_down',
-]);
-
-export interface ViolationEvent {
-  type: string;
-  severity: 'low' | 'medium' | 'high';
-  detail: string;
-  snapshot?: string;
-  confidence?: number; // for YOLO detections
+interface EvaluateResult {
+  action: 'penalty' | 'warning';
+  score: number;
 }
 
-interface UseTrustScoreReturn {
-  trustScore: number;
-  recordViolation: (event: ViolationEvent) => void;
-  resetTrustScore: () => void;
-}
+export const useTrustScore = (
+  onScoreUpdate?: (score: number, type: string, action: 'penalty' | 'warning') => void
+) => {
+  const scoreRef         = useRef<number>(100);
+  const headEventsRef    = useRef<number[]>([]);
+  const eyeEventsRef     = useRef<number[]>([]);
+  const FREQUENCY_WINDOW = 5000;
 
-interface UseTrustScoreProps {
-  studentId: string;
-  examId: string;
-  onWarning?: (message: string, isWarningOnly: boolean) => void;
-}
+  const getScore = () => scoreRef.current;
 
-export const useTrustScore = ({
-  studentId,
-  examId,
-  onWarning,
-}: UseTrustScoreProps): UseTrustScoreReturn => {
-  const [trustScore, setTrustScore] = useState<number>(100);
-  const trustScoreRef = useRef<number>(100);
+  const deduct = useCallback((points: number, type: string): EvaluateResult => {
+    if (points <= 0) return { action: 'warning', score: scoreRef.current };
+    scoreRef.current = Math.max(0, scoreRef.current - points);
+    onScoreUpdate?.(scoreRef.current, type, 'penalty');
+    return { action: 'penalty', score: scoreRef.current };
+  }, [onScoreUpdate]);
 
-  const sessionId = `${studentId}_${examId}`;
+  const warn = useCallback((type: string): EvaluateResult => {
+    onScoreUpdate?.(scoreRef.current, type, 'warning');
+    return { action: 'warning', score: scoreRef.current };
+  }, [onScoreUpdate]);
 
-  const recordViolation = useCallback(
-    (event: ViolationEvent) => {
-      const { type, severity, detail, snapshot, confidence } = event;
+  const evaluate = useCallback((type: ViolationType, meta: Record<string, any> = {}): EvaluateResult => {
+    const now = Date.now();
 
-      const isWarningOnly = WARNING_ONLY_TYPES.has(type);
+    switch (type) {
+      case 'object_phone':
+      case 'object_notebook':
+      case 'object_smartwatch': {
+        const conf    = meta.confidence || 0;
+        const fn      = PENALTIES[type] as (c: number) => number;
+        const penalty = fn(conf);
+        return penalty > 0 ? deduct(penalty, type) : warn(type);
+      }
 
-      // Calculate penalty
-      let penalty = 0;
-      if (!isWarningOnly) {
-        const isObjectDetection = type.startsWith('object_');
-        if (isObjectDetection && confidence !== undefined && confidence >= 0.6) {
-          // Dynamic: conf × 20
-          penalty = Math.round(confidence * 20);
-        } else if (!isObjectDetection) {
-          penalty = PENALTY_MAP[type] ?? 5;
-        } else {
-          // Object detection but conf < 0.6 — skip
-          return;
+      case 'sustained_speech':
+        return warn(type);
+
+      case 'conversation_detected': {
+        const duration = meta.duration || 0;
+        return duration >= 1500
+          ? deduct(PENALTIES.conversation_detected as number, type)
+          : warn(type);
+      }
+
+      case 'head_large_turn':
+        return deduct(PENALTIES.head_large_turn as number, type);
+
+      case 'head_slight_turn':
+      case 'head_up':
+      case 'head_down': {
+        headEventsRef.current.push(now);
+        headEventsRef.current = headEventsRef.current.filter(t => now - t <= FREQUENCY_WINDOW);
+        if (headEventsRef.current.length >= 2) {
+          headEventsRef.current = [];
+          return deduct(PENALTIES.head_frequent as number, 'head_frequent');
         }
+        return warn(type);
       }
 
-      // Update trust score
-      const newScore = isWarningOnly
-        ? trustScoreRef.current
-        : Math.max(0, trustScoreRef.current - penalty);
-
-      trustScoreRef.current = newScore;
-      setTrustScore(newScore);
-
-      // Emit trust score update via socket
-      const socket = getSocket();
-      socket.emit('trust_score_update', {
-        studentId,
-        examId,
-        trustScore: newScore,
-      });
-
-      // Flag to backend
-      flagViolation({
-        studentId,
-        examId,
-        sessionId,
-        type,
-        severity,
-        detail,
-        snapshot: snapshot || '',
-        trustScore: isWarningOnly ? null : newScore,
-      });
-
-      // Notify TakeExam for overlay
-      if (onWarning) {
-        onWarning(detail, isWarningOnly);
+      case 'suspicious_eye_movement': {
+        eyeEventsRef.current.push(now);
+        eyeEventsRef.current = eyeEventsRef.current.filter(t => now - t <= FREQUENCY_WINDOW);
+        if (eyeEventsRef.current.length >= 2) {
+          eyeEventsRef.current = [];
+          return deduct(PENALTIES.eye_frequent as number, 'eye_frequent');
+        }
+        return warn(type);
       }
-    },
-    [studentId, examId, sessionId, onWarning]
-  );
 
-  const resetTrustScore = useCallback(() => {
-    trustScoreRef.current = 100;
-    setTrustScore(100);
+      case 'multiple_faces':
+        return deduct(PENALTIES.multiple_faces as number, type);
+
+      case 'face_absent':
+      case 'no_face_detected':
+        return deduct(PENALTIES.face_absent as number, type);
+
+      case 'tab_violation':
+        return deduct(PENALTIES.tab_violation as number, type);
+
+      default:
+        return warn(type);
+    }
+  }, [deduct, warn]);
+
+  const reset = useCallback(() => {
+    scoreRef.current      = 100;
+    headEventsRef.current = [];
+    eyeEventsRef.current  = [];
   }, []);
 
-  return { trustScore, recordViolation, resetTrustScore };
+  return { evaluate, getScore, reset };
 };
